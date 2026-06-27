@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="fr">
+    <head>
+        <meta charset="UTF-8">
+        <title>Webmap Application</title>
+        <link rel="stylesheet" href="Bibliotheque/leaflet.css">
+        <link rel="stylesheet" href="Bibliotheque/css/bootstrap.min.css">
+        <script src="Bibliotheque/leaflet-src.js"></script>
+        <script src="Bibliotheque/jquery-3.2.0.min.js"></script>
+    
+        <style>
+            #map {
+                height: 100vh;
+            }
+            #mapTitle {
+                position: absolute; 
+                top: 10px;          
+                left: 50%;          
+                transform: translateX(-50%);
+                background-color: white;  
+                border: 2px solid #333;   
+                padding: 8px 15px;        
+                font-size: 20px;           
+                font-weight: bold;
+                z-index: 1000;             
+                border-radius: 8px;        
+                box-shadow: 2px 2px 5px rgba(0,0,0,0.3); 
+            }
+            /* ===== LÉGENDE ===== */
+            .info.legend {
+                background: white;
+                padding: 12px;
+                font-size: 14px;
+                line-height: 22px; 
+                color: #333;
+                border-radius: 5px;
+                box-shadow: 0 0 15px rgba(0,0,0,0.2);
+            }
+            .info.legend i {
+                width: 18px;
+                height: 18px;
+                float: left;
+                margin-right: 10px;
+                opacity: 0.8;
+            }
+            /* Style pour espacer chaque ligne de la légende */
+            .legend-item {
+                margin-bottom: 8px;
+                clear: both;
+            }
+            
+            /* ===== ENCADRÉ ET CENTRAGE DES METADONNÉES ===== */
+            .metadata-box {
+                border: 2px solid #333;
+                background-color: #f9f9f9;
+                padding: 15px;
+                border-radius: 8px;
+                margin-top: 20px;
+                text-align: center; 
+                box-shadow: 2px 2px 5px rgba(0,0,0,0.1);
+                line-height: 24px;
+            }
+        </style>
+    </head>
+    <body>
+        <div id="mapTitle">Carte interactive de la Commune de Louga en 2026</div>
+        
+        <div id="sidebar" class="col-md-3">
+            <div class="search-box" style="margin-top: 15px; margin-bottom: 15px;">
+                <label for="searchInput"><b>Rechercher  :</b></label>
+                <div class="input-group">
+                    <input type="text" id="searchInput" class="form-control" placeholder="Ex: Montagne Nord, Thiokna..." list="lieuxList" autocomplete="off">
+                    <div class="input-group-append">
+                        <button id="btnSearch" class="btn btn-primary" type="button">OK</button>
+                    </div>
+                </div>
+                <datalist id="lieuxList">
+                    <option value="Artillerie Nord">
+                    <option value="Artillerie Sud">
+                    <option value="Cadastre">
+                    <option value="Keur S.L. Est">
+                    <option value="Keur S.L. Nord">
+                    <option value="Keur S.L. Sud">
+                    <option value="Louga">
+                    <option value="Montagne Nord">
+                    <option value="Santhiaba Centre">
+                    <option value="Santhiaba Nord">
+                    <option value="Santhiaba Sud">
+                    <option value="Thiokna">
+                </datalist>
+            </div>
+
+            <button id="btnCastel" class="btn btn-danger btn-block">Zone Litigeuse</button>
+            <button id="btnLouga" class="btn btn-info btn-block">Aller à Louga</button>
+            
+            <hr>
+            <h4>Zoom : <span id="ZoomLevel"></span></h4>
+            <div class="info-carte">
+                <h4>Position de la souris :<span id="MoussePosition"></span></h4>
+            </div>
+            
+            <div class="metadata-box">
+                <b>Projection :</b> WGS 84 UTM Zone 28N<br>
+                <b>Ellipsoïde :</b> WGS 84 <br>
+                <b>Source :</b> ANAT/AGEROUTE/Cadastre <br>
+                <b>Réalisé par :</b> Soda MBAYE <br>
+                <b>Date :</b> Juin 2026 <br>
+                <b>Mail :</b> mbayesoda789@gmail.com
+            </div>
+        </div>
+
+        <div id="map" class="col-md-9"></div>
+
+        <script src="donnees/com_louga.JS" type="text/javascript"></script>
+        <script src="donnees/quartier.JS" type="text/javascript"></script>
+        <script src="donnees/route.js" type="text/javascript"></script>
+        <script src="donnees/SECTIONS.js" type="text/javascript"></script>
+        <script src="donnees/BATIS.js" type="text/javascript"></script>
+        <script src="donnees/parcelle.JS" type="text/javascript"></script>
+        
+        <script>
+            var mymap;   
+            var lyrOSM;  
+
+            $(document).ready(function () {
+
+                // ---------- Initialisation de la carte ----------
+                mymap = L.map('map', { center: [15.619555, -16.223918], zoom: 13 });
+
+                // ---------- Fonds cartographiques ----------
+                lyrOSM = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    attribution: '&copy; OpenStreetMap contributors'
+                });
+                mymap.addLayer(lyrOSM);
+
+                var CartoDB_Matter = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+                    attribution: '&copy; CARTO'
+                });
+
+                var baseLayers = {
+                    "OSM": lyrOSM,
+                    "CartoDB Dark Matter": CartoDB_Matter
+                };
+
+                // ---------- Création du Groupe de Marqueurs et dictionnaire de recherche ----------
+                var lieuxRecherche = {
+                    "santhiaba nord": [15.6384, -16.2287],
+                    "santhiaba centre": [15.6267, -16.2348],
+                    "santhiaba sud": [15.6162, -16.2322],
+                    "santhiaba": [15.6267, -16.2348],
+                    "keur s.l.sud": [15.6079, -16.2256],
+                    "keur s.l.nord": [15.6151, -16.2232],
+                    "keur s.l.est": [15.6117, -16.2142],
+                    "montagne nord": [15.6332, -16.211],
+                    "artillerie nord": [15.6358, -16.2196],
+                    "thiokna": [15.6213, -16.2229],
+                    "artillerie sud": [15.6283, -16.2215],
+                    "louga": [15.6187, -16.2244],
+                    "cadastre": [15.6332, -16.211]
+                };
+
+                var marqSanthiabaNord = L.marker([15.6384, -16.2287]).bindPopup("Santhiaba nord");
+                var marqSanthiabaCentre = L.marker([15.6267, -16.2348]).bindPopup("Santhiaba Centre");
+                var marqSanthiabaSud = L.marker([15.6162, -16.2322]).bindPopup("Santhiaba Sud");
+                var marqKeurSLSud = L.marker([15.6079, -16.2256]).bindPopup("Keur S.L.Sud");
+                var marqKeurSLNord = L.marker([15.6151, -16.2232]).bindPopup("Keur S.L.Nord");
+                var marqKeurSLEst = L.marker([15.6117, -16.2142]).bindPopup("Keur S.L.Est");
+                var marqMontagneNord = L.marker([15.6332, -16.211]).bindPopup("Montagne Nord");
+                var marqArtillerieNord = L.marker([15.6358, -16.2196]).bindPopup("Artillerie Nord");
+                var marqThiokna = L.marker([15.6213, -16.2229]).bindPopup("Thiokna");
+                var marqArtillerieSud = L.marker([15.6283, -16.2215]).bindPopup("Artillerie Sud");
+
+                var lyrPointsQuartiers = L.layerGroup([
+                    marqSanthiabaNord, marqSanthiabaCentre, marqSanthiabaSud,
+                    marqKeurSLSud, marqKeurSLNord, marqKeurSLEst,
+                    marqMontagneNord, marqArtillerieNord, marqThiokna, marqArtillerieSud
+                ]);
+
+                // ---------- Fonction de Recherche ----------
+                function executerRecherche() {
+                    var valeur = $("#searchInput").val().toLowerCase().trim();
+                    if (lieuxRecherche[valeur]) {
+                        mymap.setView(lieuxRecherche[valeur], 16);
+                    } else {
+                        alert("Lieu non trouvé. Essayez : Montagne Nord, Thiokna, Santhiaba, Louga...");
+                    }
+                }
+
+                $("#btnSearch").click(executerRecherche);
+                $("#searchInput").keypress(function (e) {
+                    if (e.which == 13) executerRecherche(); 
+                });
+
+                // ---------- Flèche du nord ----------
+                var north = L.control({ position: 'topright' });
+                north.onAdd = function (map) {
+                    var div = L.DomUtil.create('div');
+                    div.innerHTML = "<img src='donnees/image.webp' width='60px'>";
+                    return div;
+                };
+                north.addTo(mymap);
+
+                // ---------- Échelle ----------
+                L.control.scale().addTo(mymap);
+
+                // ---------- Configuration des Couches vectorielles ----------
+                var lyrCom = L.geoJSON(com, { 
+                    color: "black",      
+                    weight: 5,           
+                    fillOpacity: 0       
+                });
+
+                var lyrQuartier = L.geoJSON(quartier, {
+                    color: "black",
+                    weight: 1.5,
+                    fillOpacity: 0
+                });
+
+                var lyrRoute = L.geoJSON(route, {
+                    color: "red",
+                    weight: 2
+                });
+
+                // Fonction pour créer la table d'informations au clic (Sections)
+                function infoSections(feature, layer) {
+                    if (feature.properties) {
+                        var contenuPopup = "<h4>Informations de la Section</h4><table class='table table-striped table-bordered'>";
+                        for (var cle in feature.properties) {
+                            contenuPopup += "<tr><th>" + cle + "</th><td>" + feature.properties[cle] + "</td></tr>";
+                        }
+                        contenuPopup += "</table>";
+                        layer.bindPopup(contenuPopup);
+                    }
+                }
+
+                // NOUVEAUTÉ : Fonction pour créer la table d'informations au clic (Parcelles)
+                function infoParcelles(feature, layer) {
+                    if (feature.properties) {
+                        var contenuPopup = "<h4>Données de la Parcelle</h4><table class='table table-striped table-bordered table-sm'>";
+                        for (var cle in feature.properties) {
+                            contenuPopup += "<tr><th class='text-primary'>" + cle + "</th><td>" + feature.properties[cle] + "</td></tr>";
+                        }
+                        contenuPopup += "</table>";
+                        layer.bindPopup(contenuPopup);
+                    }
+                }
+
+                var lyrSECTIONS = L.geoJSON(se, {
+                    color: "blue",       
+                    weight: 2,
+                    fillColor: "blue",
+                    fillOpacity: 0.1,
+                    onEachFeature: infoSections 
+                });
+                
+                var lyrBATIS = L.geoJSON(bati, {
+                    color: "#555555",  
+                    weight: 1.5,
+                    fillColor: "#555555", 
+                    fillOpacity: 0.6
+                });
+
+                // RECOLORATION : Utilisation d'un Bleu Canard/Turquoise élégant (#00838f), sans remplissage
+                var lyrparcelle = L.geoJSON(parcelle, {
+                    color: "#00838f",  
+                    weight: 1.5,
+                    fillOpacity: 0,
+                    onEachFeature: infoParcelles // Déclenche le tableau attributaire au clic
+                });
+
+                // ---------- Rectangle pour Zone Litigeuse (Sections 008, 009, 015) ----------
+                var boundsLitige = [[15.6280, -16.2160], [15.6380, -16.2060]];
+                var lyrZoneLitigeuse = L.rectangle(boundsLitige, {
+                    color: 'red',
+                    weight: 3,
+                    fillColor: 'red',
+                    fillOpacity: 0.15
+                }).bindPopup("<h4>Zone Litigeuse</h4><p>Litige foncier recensé sur les sections : <b>008</b>, <b>009</b> et <b>015</b>.</p>");
+
+                // ---------- Actions Boutons sidebar ----------
+                var popLouga = L.popup({ maxWidth: 300, keepInView: true });
+                popLouga.setLatLng([15.6187, -16.2244]);
+                popLouga.setContent("<h3>Commune de Louga</h3><img src='donnees/louga.jpg' width='250px'>");
+
+                $("#btnCastel").click(function () {
+                    mymap.setView([15.6330, -16.2110], 16);
+                    lyrZoneLitigeuse.openPopup();
+                });
+
+                $("#btnLouga").click(function () {
+                    mymap.setView([15.6187, -16.2244], 14);
+                    mymap.openPopup(popLouga);
+                });
+
+                // ---------- Ajout initial des couches sur la carte ----------
+                lyrPointsQuartiers.addTo(mymap); 
+                lyrCom.addTo(mymap);
+                lyrQuartier.addTo(mymap);
+                lyrRoute.addTo(mymap);
+                lyrSECTIONS.addTo(mymap);
+                lyrBATIS.addTo(mymap);
+                lyrparcelle.addTo(mymap);
+                lyrZoneLitigeuse.addTo(mymap);
+
+                // ---------- Contrôle des calques ----------
+                var overlayMaps = {
+                    "Repères des Quartiers": lyrPointsQuartiers,
+                    "Routes": lyrRoute,
+                    "Bâtis": lyrBATIS,      
+                    "Parcelles": lyrparcelle,
+                    "Zone Litigeuse (Sec 008/009/015)": lyrZoneLitigeuse,
+                    "Sections cadastrales": lyrSECTIONS,
+                    "Limites des Quartiers": lyrQuartier,
+                    "Limite Communale": lyrCom
+                };
+                L.control.layers(baseLayers, overlayMaps).addTo(mymap);
+
+                // --- Événement Automatique : Zoom au calque activé ---
+                mymap.on('overlayadd', function(eventLayer){
+                    if (eventLayer.layer.getBounds) {
+                        mymap.fitBounds(eventLayer.layer.getBounds());
+                    } else if (eventLayer.layer instanceof L.LayerGroup) {
+                        var bounds = L.latLngBounds();
+                        eventLayer.layer.eachLayer(function(subLayer) {
+                            if (subLayer.getLatLng) bounds.extend(subLayer.getLatLng());
+                        });
+                        if (bounds.isValid()) mymap.fitBounds(bounds);
+                    }
+                });
+
+                // ---------- Légende ordonnée ----------
+                var legend = L.control({ position: 'bottomright' });
+                legend.onAdd = function (map) {
+                    var div = L.DomUtil.create('div', 'info legend');
+                    div.innerHTML += "<h4>Légende</h4>";
+                    
+                    div.innerHTML += "<div class='legend-item'><i style='background:#38aadd; border-radius:50%; width:12px; height:12px; margin-top:5px;'></i> Repères des Quartiers</div>";
+                    div.innerHTML += "<div class='legend-item'><i style='background:red; height:3px; margin-top:8px;'></i> Routes</div>";
+                    div.innerHTML += "<div class='legend-item'><i style='background:#555555'></i> Bâtis</div>";
+                    div.innerHTML += "<div class='legend-item'><i style='border:2px solid #00838f; background:none; height:14px; width:14px;'></i> Parcelles</div>";
+                    div.innerHTML += "<div class='legend-item'><i style='border:2px solid red; background:rgba(255,0,0,0.15); height:14px; width:14px;'></i> Zone Litigeuse</div>";
+                    div.innerHTML += "<div class='legend-item'><i style='border:2px solid blue; background:blue; fillOpacity:0.1; height:14px; width:14px;'></i> Sections cadastrales</div>";
+                    div.innerHTML += "<div class='legend-item'><i style='border:1.5px solid black; background:none; height:14px; width:14px;'></i> Limites des Quartiers</div>";
+                    div.innerHTML += "<div class='legend-item'><i style='border:4px solid black; background:none; height:12px; width:12px;'></i> Limite Communale</div>";
+                    
+                    return div; 
+                }; 
+                legend.addTo(mymap);
+
+                // ---------- Interaction Sidebar (Coordonnées / Zoom) ----------
+                $("#ZoomLevel").text(mymap.getZoom());
+                mymap.on('zoomend', function () {
+                    $("#ZoomLevel").text(mymap.getZoom());
+                });
+
+                mymap.on('mousemove', function (e) {
+                    $("#MoussePosition").text(e.latlng.lat.toFixed(5) + ", " + e.latlng.lng.toFixed(5));
+                });
+
+            }); 
+        </script>
+    </body>
+</html>
